@@ -49,6 +49,10 @@ Yazılımı kaynak kod üzerinden kurmak, çalıştırmak ve masaüstü kısayol
 
 ---
 
+## Linux'ta Geliştirme
+
+Geliştirme ortamını `npm run dev` ile başlatın. Linux'ta editör ve diğer projelerle paylaşılan inotify izleyici sınırının dolması (`ENOSPC: System limit for number of file watchers reached`) başlangıcı engellemesin diye Vite ve Electron derlemeleri dosyaları 750 ms aralıklarla kontrol eder. Derleme çıktıları, kurulum paketleri ve yerel veri dosyaları izlemenin dışındadır. Bu ayar paketlenmiş uygulamanın performansını etkilemez.
+
 ## 🛡️ Windows 11 İpuçları ve Sorun Giderme
 
 ### 1. Microsoft Defender SmartScreen Uyarısı
@@ -125,6 +129,28 @@ Müşteriye bu 6 haneli şifreyi vermeniz yeterlidir.
 > `scripts/lisans-uret.js` aracı geliştirici ortamında yer alır; müşteriye dağıtılan derlenmiş `.exe` veya `win-unpacked` paketlerine bu script dahil edilmez.
 
 ---
+
+## Satış Ekranı
+
+Ana ekran barkod girişi, geniş sepet ve satış özeti üzerine kuruludur. Açılışta, pencereye dönüldüğünde veya belirli aralıklarla tüm ürün kataloğu yüklenmez. **Ürün ara** penceresi yalnızca en az iki karakter yazıldığında sorgu gönderir; en fazla 30 varyant getirir. Barkod okutma, sepet adedi, kampanya, müşteri, değişim, özel toplam ve ödeme işlemleri korunur.
+
+**Beklet ve yeni sepet**, mevcut müşterinin sepetini saklayıp sonraki müşteri için boş sepet açar. Üstteki **Sepet** sekmelerinden müşteriler arasında geçilebilir; her sepet kendi ürünlerini, adetlerini, müşterisini, kasiyerini, kampanyasını, özel toplamını ve değişim bilgisini korur. Aynı anda en fazla 10 sepet açık tutulur. Sepet adları **1–10** arasında kalır; kapanan sepetin numarası yeniden kullanılabilir, diğer açık sepetlerin numarası değişmez. Tüm sepetler kapandığında boş **Sepet 1** açılır. Önceden kaydedilmiş yüksek numaralı sepetler, ürünleri ve kimlikleri korunarak boş numaralara taşınır. Her sekmede o sepetin kasiyeri görünür; sağdaki **Kasiyer** seçimi yalnızca açık sepete uygulanır. Müşteri ekranı aktif sepetin ürünlerini ve toplamını takip eder; boş sepete geçildiğinde önceki müşterinin ürünleri ekrandan kalkar. Sepeti kapatırken dolu sepetler için silme onayı istenir. Ödeme tamamlandığında yalnızca ödenen sepet kapanır; sıradaki bekleyen sepet açılır.
+
+Sepetler bu cihazdaki uygulama depolamasında tutulur ve uygulama yeniden açılınca geri gelir. Bekleyen sepet stok ayırmaz, stok düşmez, ciro veya prim oluşturmaz; satış anında sunucu mevcut stok ve değişim uygunluğunu yeniden denetler. Geçiş sırasında satış/ürün sorgusu yapılmaz. Seri barkod okutmalarında yerel kayıtlar 250 ms gecikmeyle birleştirilir; sepet geçişi ve ödeme sonrası kayıt hemen güncellenir. Müşteri ekranına yalnızca aktif sepet gönderilir. Sonucu belirsiz hediye çeki ödemesi çözülene kadar sepet geçişi kilitlenir. Doğrulama: `npm run test:carts`.
+
+## Kasiyer Satışları ve Primler
+
+1. Yönetici PIN'iyle **Ayarlar → Personel ve Prim** ekranından personelin adını, soyadını ve prim oranını ekleyin.
+2. Satış ekranının sağındaki **Kasiyer** listesinden satışın sahibini seçin. Personel tanımlandıktan sonra aktif kasiyer seçilmeden satış tamamlanamaz. Seçilen ad soyad satışa kaydedilir ve fişte kullanılır; eski fişi tekrar yazdırmak kayıtlı adı korur.
+3. **Ciro & Satış Raporları → Personel Satışları ve Primler** bölümünden bugün, bu ay, belirli ay veya en fazla 366 günlük özel tarih aralığını görüntüleyin. **Günlük Döküm** ve **Dönem Toplamı** aynı kayıtların toplamını gösterir.
+
+Prim, KDV dahil indirim sonrası ürün bedeli üzerinden hesaplanır. Personel kaydından önceki satışların oranı %0'dır. Oran değişiklikleri kayıt anından sonraki satışlara uygulanır; geçmiş oranlar değişmez. İade, işlemin yapıldığı Türkiye gününde ilk satışın sahibinden ve ilk satışın oranıyla düşülür. Parçalı iadelerde toplam prim kesintisi kuruşuna kadar korunur. Negatif günlük/aylık prim mümkündür.
+
+Değişimde eski ürün bedeli ilk kasiyerden düşülür; yeni fişin ürün bedeli (değişim kredisi dahil) yeni kasiyere yazılır. Böylece değişim kredisi iki kez prim üretmez. Hediye çeki oluşturma prim dışıdır; çekle yapılan ürün satışı dahildir. Belirsiz eski iade/değişim kayıtlarının inceleme bilgisi API verisinde korunur.
+
+Veritabanı şeması değiştirilmez; mevcut `Sale.cashierName`, satış ve iade kayıtları kullanılır. Personel ve tarihli prim oranları uygulamanın kalıcı kullanıcı verileri altındaki `data/cashiers.json` dosyasında tutulur. Personel adı ve prim oranı aynı satırdan düzenlenebilir. Ad değişiklikleri önceki adlarla eşleştirilir; raporlar güncel ad altında birleşirken eski fişlerin kayıtlı adı değişmez. **Sil**, personeli yönetim listesinden ve kasiyer seçiminden kaldırır; geçmiş satış, iade ve prim oranlarını korur. Önceden kullanılan adlar başka bir personele atanamaz. Dosyanın önceki sürümü ayar değişikliklerinde otomatik olarak `.bak` uzantısıyla korunur.
+
+Rapor yalnızca açıldığında veya dönem yenilendiğinde tek bir salt okunur SQL sorgusuyla günlük toplamları hesaplar. Satış/ürün satırları arayüze taşınmaz ve rapor hesaplaması satış tamamlama yolunda çalışmaz. İzole doğrulama: `npm run test:cashiers` (tarihli oranlar, iadeler, değişim, fişler, yetkilendirme, şema korunumu ve 50.000 satış ölçümü).
 
 ## 💻 Özet Özellikler
 - **Masaüstü Uygulaması (.exe):** Electron.js ve yerel gömülü SQLite veritabanı ile Windows 11 bilgisayarında bağımsız masaüstü ikonu ile çalışma.

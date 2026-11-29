@@ -1,6 +1,9 @@
 import { create } from 'zustand'
 import { syncCustomerDisplay } from '../utils/customerDisplaySync'
 import type { ExchangeSelection } from '../../../shared/exchanges'
+import { availableCartNumber, cartContents, emptyCart, hasCartContents, MAX_POS_CARTS, POS_CARTS_STORAGE_KEY, readSavedCarts } from './posCarts'
+import type { PosCart } from './posCarts'
+import { PENDING_VOUCHER_CHECKOUT, PENDING_VOUCHER_ISSUE } from '../utils/giftVoucherPending'
 
 export interface CartItem {
   variantId: string
@@ -51,6 +54,7 @@ interface PosState {
   storeName: string
   storeAddress: string
   cashierName: string
+  cashierId: string
   receiptPrefix: string
   receiptFooterNote: string
   vatRate: number
@@ -69,6 +73,7 @@ interface PosState {
     storeName?: string
     storeAddress?: string
     cashierName?: string
+    cashierId?: string
     pinCode?: string
     receiptPrefix?: string
     receiptFooterNote?: string
@@ -84,6 +89,20 @@ interface PosState {
   }) => void
 
   cartItems: CartItem[]
+  activeCartId: string
+  activeCartNumber: number
+  suspendedCarts: PosCart[]
+  pendingCartScans: Record<string, number>
+  processingCartId: string | null
+  beginCartScan: (id: string) => boolean
+  endCartScan: (id: string) => void
+  beginCheckout: (id: string) => boolean
+  endCheckout: (id: string) => void
+  hasUnfinishedPosWork: () => boolean
+  createCart: () => boolean
+  switchCart: (id: string) => void
+  removeCart: (id: string) => void
+  completeCart: (id: string) => void
   selectedCustomer: Customer | null
   setSelectedCustomer: (customer: Customer | null) => void
   clearSelectedCustomer: () => void
@@ -102,7 +121,7 @@ interface PosState {
   addCampaign: (campaign: Omit<Campaign, 'id'>) => void
   deleteCampaign: (id: string) => void
 
-  addToCart: (variant: any) => void
+  addToCart: (variant: any, cartId?: string) => void
   removeFromCart: (variantId: string) => void
   updateQuantity: (variantId: string, quantity: number) => void
 
@@ -163,6 +182,16 @@ function computeCampaignAmounts(
   }
 }
 
+const savedCarts = readSavedCarts()
+const initialCart = savedCarts?.carts.find(cart => cart.id === savedCarts.activeId) || emptyCart(1, {
+  cashierName: localStorage.getItem('pos_cashier_name') || 'Kasiyer 1',
+  cashierId: localStorage.getItem('pos_cashier_id') || '',
+})
+
+function snapshotCart(state: PosState): PosCart {
+  return { id: state.activeCartId, number: state.activeCartNumber, ...cartContents(state) }
+}
+
 export const usePosStore = create<PosState>((set, get) => ({
   activeTab: 'pos',
   setActiveTab: (tab) => set({ activeTab: tab }),
@@ -178,7 +207,6 @@ export const usePosStore = create<PosState>((set, get) => ({
     return saved
   })(),
   storeAddress: localStorage.getItem('pos_store_address') || 'Atatürk Cad. No:14/A Kadıköy / İstanbul',
-  cashierName: localStorage.getItem('pos_cashier_name') || 'Kasiyer 1',
   receiptPrefix: localStorage.getItem('pos_receipt_prefix') || 'FIS-',
   receiptFooterNote: localStorage.getItem('pos_receipt_footer') || 'Ürün değişimleri fiş ile 14 gün içinde yapılır. Teşekkürler!',
   vatRate: parseFloat(localStorage.getItem('pos_vat_rate') || '10'),
@@ -219,6 +247,7 @@ export const usePosStore = create<PosState>((set, get) => ({
     if (settings.storeName !== undefined) localStorage.setItem('pos_store_name', settings.storeName)
     if (settings.storeAddress !== undefined) localStorage.setItem('pos_store_address', settings.storeAddress)
     if (settings.cashierName !== undefined) localStorage.setItem('pos_cashier_name', settings.cashierName)
+    if (settings.cashierId !== undefined) localStorage.setItem('pos_cashier_id', settings.cashierId)
     if (settings.pinCode !== undefined) localStorage.setItem('pos_pin_code', settings.pinCode)
     if (settings.receiptPrefix !== undefined) localStorage.setItem('pos_receipt_prefix', settings.receiptPrefix)
     if (settings.receiptFooterNote !== undefined) localStorage.setItem('pos_receipt_footer', settings.receiptFooterNote)
@@ -236,6 +265,7 @@ export const usePosStore = create<PosState>((set, get) => ({
       storeName: settings.storeName ?? state.storeName,
       storeAddress: settings.storeAddress ?? state.storeAddress,
       cashierName: settings.cashierName ?? state.cashierName,
+      cashierId: settings.cashierId ?? state.cashierId,
       pinCode: settings.pinCode ?? state.pinCode,
       receiptPrefix: settings.receiptPrefix ?? state.receiptPrefix,
       receiptFooterNote: settings.receiptFooterNote ?? state.receiptFooterNote,
@@ -251,17 +281,78 @@ export const usePosStore = create<PosState>((set, get) => ({
     }))
   },
 
-  cartItems: [],
-  selectedCustomer: null,
-  setSelectedCustomer: (customer) => set({ selectedCustomer: customer }),
-  clearSelectedCustomer: () => set({ selectedCustomer: null }),
+  ...cartContents(initialCart),
+  activeCartId: initialCart.id,
+  activeCartNumber: initialCart.number,
+  suspendedCarts: savedCarts?.carts.filter(cart => cart.id !== initialCart.id) || [],
+  pendingCartScans: {},
+  processingCartId: null,
+  beginCartScan: (id) => {
+    const state = get()
+    if (state.processingCartId || localStorage.getItem(PENDING_VOUCHER_CHECKOUT)
+      || (id !== state.activeCartId && !state.suspendedCarts.some(cart => cart.id === id))) return false
+    set({ pendingCartScans: { ...state.pendingCartScans, [id]: (state.pendingCartScans[id] || 0) + 1 } })
+    return true
+  },
+  endCartScan: (id) => {
+    const pending = { ...get().pendingCartScans }
+    if (!pending[id]) return
+    if (pending[id] > 1) pending[id]--
+    else delete pending[id]
+    set({ pendingCartScans: pending })
+  },
+  beginCheckout: (id) => {
+    const state = get()
+    if (state.processingCartId || state.activeCartId !== id || state.pendingCartScans[id]
+      || (!state.cartItems.length && !localStorage.getItem(PENDING_VOUCHER_CHECKOUT))) return false
+    set({ processingCartId: id })
+    return true
+  },
+  endCheckout: (id) => { if (get().processingCartId === id) set({ processingCartId: null }) },
+  hasUnfinishedPosWork: () => {
+    const state = get()
+    return hasCartContents(state) || state.suspendedCarts.some(hasCartContents)
+      || Boolean(state.processingCartId) || Object.values(state.pendingCartScans).some(count => count > 0)
+      || Boolean(localStorage.getItem(PENDING_VOUCHER_CHECKOUT) || localStorage.getItem(PENDING_VOUCHER_ISSUE))
+  },
+  createCart: () => {
+    const state = get()
+    if (state.processingCartId || localStorage.getItem(PENDING_VOUCHER_CHECKOUT)
+      || state.suspendedCarts.length >= MAX_POS_CARTS - 1 || !hasCartContents(state)) return false
+    const next = emptyCart(availableCartNumber([state.activeCartNumber, ...state.suspendedCarts.map(cart => cart.number)]), state)
+    set({ ...cartContents(next), activeCartId: next.id, activeCartNumber: next.number,
+      suspendedCarts: [...state.suspendedCarts, snapshotCart(state)] })
+    return true
+  },
+  switchCart: (id) => {
+    const state = get()
+    if (state.processingCartId || localStorage.getItem(PENDING_VOUCHER_CHECKOUT) || id === state.activeCartId) return
+    const next = state.suspendedCarts.find(cart => cart.id === id)
+    if (!next) return
+    set({ ...cartContents(next), activeCartId: next.id, activeCartNumber: next.number,
+      suspendedCarts: [...state.suspendedCarts.filter(cart => cart.id !== id), snapshotCart(state)] })
+  },
+  removeCart: (id) => {
+    if (get().processingCartId || localStorage.getItem(PENDING_VOUCHER_CHECKOUT)) return
+    get().completeCart(id)
+  },
+  completeCart: (id) => {
+    const state = get()
+    if (id !== state.activeCartId) {
+      if (state.suspendedCarts.some(cart => cart.id === id)) {
+        set({ suspendedCarts: state.suspendedCarts.filter(cart => cart.id !== id) })
+      }
+      return
+    }
+    const next = [...state.suspendedCarts].sort((a, b) => a.number - b.number)[0]
+      || emptyCart(1, state)
+    set({ ...cartContents(next), activeCartId: next.id, activeCartNumber: next.number,
+      suspendedCarts: state.suspendedCarts.filter(cart => cart.id !== next.id) })
+  },
+  setSelectedCustomer: (customer) => { if (!get().processingCartId) set({ selectedCustomer: customer }) },
+  clearSelectedCustomer: () => { if (!get().processingCartId) set({ selectedCustomer: null }) },
 
-  exchange: null,
-  setExchange: (exchange) => set({ exchange }),
-  discountAmount: 0,
-  surchargeAmount: 0,
-  customTotal: null,
-  activeCampaign: null,
+  setExchange: (exchange) => { if (!get().processingCartId) set({ exchange }) },
   localIp: '127.0.0.1',
   setLocalIp: (ip) => set({ localIp: ip }),
 
@@ -308,9 +399,13 @@ export const usePosStore = create<PosState>((set, get) => ({
     })
   },
 
-  addToCart: (variant) => {
+  addToCart: (variant, cartId = get().activeCartId) => {
+    const state = get()
+    if (state.processingCartId === cartId) return
+    const target = cartId === state.activeCartId ? state : state.suspendedCarts.find(cart => cart.id === cartId)
+    if (!target) return // A delayed barcode lookup must never populate another customer's cart.
     const targetVariantId = String(variant.id || variant.variantId || '')
-    const { cartItems, activeCampaign, customTotal, discountAmount, surchargeAmount } = get()
+    const { cartItems, activeCampaign, customTotal, discountAmount, surchargeAmount } = target
     const existingIndex = cartItems.findIndex((item) => String(item.variantId) === targetVariantId)
     let newItems: CartItem[]
 
@@ -389,15 +484,19 @@ export const usePosStore = create<PosState>((set, get) => ({
       }
     }
 
-    set({
+    const update = {
       cartItems: newItems,
       customTotal: null,
       discountAmount: Math.round(newDiscount * 100) / 100,
       surchargeAmount: Math.round(newSurcharge * 100) / 100,
+    }
+    set(cartId === state.activeCartId ? update : {
+      suspendedCarts: state.suspendedCarts.map(cart => cart.id === cartId ? { ...cart, ...update } : cart),
     })
   },
 
   removeFromCart: (variantId) => {
+    if (get().processingCartId) return
     const { cartItems, activeCampaign, customTotal, discountAmount, surchargeAmount } = get()
     const newItems = cartItems.filter((item) => String(item.variantId) !== String(variantId))
 
@@ -444,6 +543,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   updateQuantity: (variantId, quantity) => {
+    if (get().processingCartId) return
     const qty = Math.max(0, parseInt(String(quantity), 10) || 0)
     if (qty <= 0) {
       get().removeFromCart(variantId)
@@ -493,6 +593,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   applyDiscount: (amount) => {
+    if (get().processingCartId) return
     const subtotal = get().getSubtotal()
     const parsed = Math.max(0, Math.round(parsePrice(amount) * 100) / 100)
     set({
@@ -504,6 +605,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   setCustomTotal: (amount) => {
+    if (get().processingCartId) return
     if (amount === null) {
       set({ customTotal: null })
       return
@@ -530,6 +632,7 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 
   applyCampaign: (campaign) => {
+    if (get().processingCartId) return
     if (!campaign) {
       set({ discountAmount: 0, surchargeAmount: 0, activeCampaign: null, customTotal: null })
       return
@@ -556,7 +659,8 @@ export const usePosStore = create<PosState>((set, get) => ({
     })
   },
 
-  clearCart: () =>
+  clearCart: () => {
+    if (get().processingCartId) return
     set({
       cartItems: [],
       discountAmount: 0,
@@ -565,7 +669,8 @@ export const usePosStore = create<PosState>((set, get) => ({
       customTotal: null,
       selectedCustomer: null,
       exchange: null,
-    }),
+    })
+  },
 
   getSubtotal: () => {
     const raw = get().cartItems.reduce((sum, item) => {
@@ -592,10 +697,46 @@ export const usePosStore = create<PosState>((set, get) => ({
   },
 }))
 
+// Persist only basket changes, with a short debounce for rapid scans. Switching,
+// removing and completing a basket flush immediately; no background API or DB work.
+let cartSaveTimer: ReturnType<typeof setTimeout> | undefined
+let cartsDirty = false
+export function flushPosCarts() {
+  clearTimeout(cartSaveTimer)
+  cartSaveTimer = undefined
+  if (!cartsDirty) return
+  const state = usePosStore.getState()
+  try {
+    localStorage.setItem(POS_CARTS_STORAGE_KEY, JSON.stringify({
+      version: 1, activeId: state.activeCartId,
+      carts: [...state.suspendedCarts, snapshotCart(state)],
+    }))
+    cartsDirty = false
+  } catch { /* The live baskets remain usable if local storage is unavailable. */ }
+}
+
+usePosStore.subscribe((state, previous) => {
+  const changed = state.activeCartId !== previous.activeCartId
+    || state.suspendedCarts !== previous.suspendedCarts
+    || Object.keys(cartContents(state)).some(key => state[key as keyof PosState] !== previous[key as keyof PosState])
+  if (!changed) return
+  cartsDirty = true
+  if (state.activeCartId !== previous.activeCartId || state.suspendedCarts.length !== previous.suspendedCarts.length) {
+    flushPosCarts()
+  } else {
+    clearTimeout(cartSaveTimer)
+    cartSaveTimer = setTimeout(flushPosCarts, 250)
+  }
+})
+window.addEventListener('beforeunload', flushPosCarts)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushPosCarts() })
+
 // Automatically synchronize POS changes to Customer Display when relevant state changes
 let prevSyncedState = ''
-usePosStore.subscribe((state) => {
+usePosStore.subscribe((state, previous) => {
   const syncKey = JSON.stringify({
+    cartId: state.activeCartId,
+    cashier: state.cashierName,
     items: state.cartItems.map((i) => ({ id: i.variantId, q: i.quantity, p: i.totalPrice })),
     discount: state.discountAmount,
     exchange: state.exchange,
@@ -611,7 +752,13 @@ usePosStore.subscribe((state) => {
   if (syncKey === prevSyncedState) return
   prevSyncedState = syncKey
 
+  syncActiveCartToDisplay(state.activeCartId !== previous.activeCartId)
+})
+
+export function syncActiveCartToDisplay(force = false) {
+  const state = usePosStore.getState()
   syncCustomerDisplay({
+    force,
     status: state.cartItems.length > 0 ? 'cart' : 'idle',
     storeName: state.storeName,
     storeAddress: state.storeAddress,
@@ -626,4 +773,4 @@ usePosStore.subscribe((state) => {
     hidePrices: state.isStockOnlyMode,
     theme: state.customerDisplayTheme,
   })
-})
+}

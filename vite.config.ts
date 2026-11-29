@@ -4,7 +4,16 @@ import electron from 'vite-plugin-electron'
 import renderer from 'vite-plugin-electron-renderer'
 import path from 'path'
 
-export default defineConfig({
+// Linux inotify watches are shared with the editor and other projects. Poll
+// a small set of development files instead of failing when that pool is full.
+const devWatch = {
+  usePolling: process.platform === 'linux',
+  interval: 750,
+  binaryInterval: 1500,
+  ignored: ['**/release/**', '**/data/**', '**/dist/**', '**/dist-electron/**', '**/*.db', '**/*.db-*'],
+}
+
+export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     electron([
@@ -16,6 +25,7 @@ export default defineConfig({
         },
         vite: {
           build: {
+            watch: command === 'serve' ? { chokidar: devWatch } : null,
             outDir: 'dist-electron/main',
             rollupOptions: {
               external: [
@@ -56,6 +66,7 @@ export default defineConfig({
         },
         vite: {
           build: {
+            watch: command === 'serve' ? { chokidar: devWatch } : null,
             outDir: 'dist-electron/preload',
           },
         },
@@ -70,6 +81,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    watch: devWatch,
     proxy: {
       '/api': {
         target: 'http://localhost:3782',
@@ -77,4 +89,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

@@ -13,6 +13,7 @@ import { licenseRouter } from './routes/license'
 import { customerDisplayRouter } from './routes/customerDisplay'
 import { musicRouter } from './routes/music'
 import { giftVouchersRouter } from './routes/giftVouchers'
+import { cashiersRouter } from './routes/cashiers'
 import { databaseReady } from './db'
 import { createUpdateMaintenance } from './services/updateMaintenance'
 
@@ -128,6 +129,7 @@ app.use('/api/variants', (req, res, next) => {
 })
 
 app.use('/api/sales', salesRouter)
+app.use('/api/cashiers', cashiersRouter)
 app.use('/api/customers', customersRouter)
 app.use('/api/mobile', mobileRouter)
 app.use('/api/customer-display', customerDisplayRouter)

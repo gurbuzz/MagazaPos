@@ -28,6 +28,25 @@ function formatProduct(p: any) {
   }
 }
 
+// Checkout lookup is deliberately bounded and only runs after a cashier searches.
+productRouter.get('/search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+  if (q.length < 2) { res.json([]); return }
+  if (q.length > 100) { res.status(400).json({ error: 'Arama en fazla 100 karakter olabilir.' }); return }
+  try {
+    const variants = await prisma.productVariant.findMany({
+      where: { OR: [{ barcode: { contains: q } }, { sku: { contains: q } }, { product: { name: { contains: q } } }, { product: { code: { contains: q } } }] },
+      select: { id: true, productId: true, barcode: true, sku: true, attributes: true, salePrice: true, discountPrice: true, stockQuantity: true, product: { select: { id: true, name: true, brand: true, code: true } } },
+      orderBy: [{ product: { name: 'asc' } }, { sku: 'asc' }],
+      take: 30,
+    })
+    res.json(variants.map(formatVariant))
+  } catch (error) {
+    logDebug('API_ERROR', 'GET /api/products/search failed', error)
+    res.status(500).json({ error: 'Ürünler aranamadı.' })
+  }
+})
+
 // GET /api/products - Get all products with variants
 productRouter.get('/', async (req, res) => {
   try {

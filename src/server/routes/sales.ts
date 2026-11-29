@@ -8,6 +8,7 @@ import { exchangeCredit, exchangeLines } from '../../shared/exchanges'
 import { formatSale, returnQuote, salePayment, toCents } from '../../shared/saleAmounts'
 import { consumeFunding, type Funding } from '../services/saleFunding'
 import { randomUUID } from 'crypto'
+import { cashierConfig, CashierError } from '../services/cashierConfig'
 
 export { formatSale } from '../../shared/saleAmounts'
 
@@ -253,6 +254,7 @@ salesRouter.post('/', async (req, res) => {
           return existing
         }
       }
+      cashierName = cashierConfig.checkoutName(cashierName)
       const transactionAt = new Date()
       if (exchange) {
         const original = await tx.sale.findUnique({ where: { id: exchange.saleId }, include: { items: true } })
@@ -372,7 +374,7 @@ salesRouter.post('/', async (req, res) => {
     res.status(201).json(formatSale(result))
     return
   } catch (error: any) {
-    res.status(error instanceof GiftVoucherError ? 400 : 500).json({ error: error.message })
+    res.status(error instanceof CashierError ? error.status : error instanceof GiftVoucherError ? 400 : 500).json({ error: error.message })
     return
   }
 })

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { X, CreditCard, Banknote, CheckCircle, Printer, Loader2, Gift } from 'lucide-react'
-import { usePosStore } from '../../store/usePosStore'
+import { flushPosCarts, usePosStore } from '../../store/usePosStore'
+import { cartContents, type CartContents } from '../../store/posCarts'
 import { notifyDataChanged } from '../../utils/events'
 import { syncCustomerDisplay } from '../../utils/customerDisplaySync'
 import { PENDING_VOUCHER_CHECKOUT, readPending } from '../../utils/giftVoucherPending'
@@ -29,7 +30,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
     getTotal,
     getSubtotal,
     cashierName,
-    clearCart,
+    completeCart,
+    beginCheckout,
+    endCheckout,
     selectedCustomer,
     storeName,
     storeAddress,
@@ -61,8 +64,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
   const checkoutRequestId = useRef('')
   const submitting = useRef(false)
   const pendingPayload = useRef<any>(null)
+  const checkoutCartId = useRef('')
+  const completedCart = useRef<(CartContents & { subtotal: number; total: number }) | null>(null)
   const [recoveryError, setRecoveryError] = useState(false)
-  const total = getTotal()
+  const total = completedSale ? completedSale.totalAmount : getTotal()
   const giftAmount = voucher ? parseDecimal(voucherAmount) : 0
   const payable = Math.max(0, Math.round((total - giftAmount) * 100) / 100)
   useEffect(() => {
@@ -86,6 +91,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
   // Reset checkout modal state cleanly when opened
   useLayoutEffect(() => {
     if (isOpen) {
+      checkoutCartId.current = usePosStore.getState().activeCartId
+      completedCart.current = null
       setPaymentMode('CASH')
       setVoucherCode(''); setVoucher(null); setVoucherAmount(''); setLookingUpVoucher(false)
       checkoutRequestId.current = crypto.randomUUID(); submitting.current = false
@@ -121,14 +128,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
 
     const parsedCash = parseDecimal(givenCash)
     if (completedSale) {
+      const paid = completedCart.current
       syncCustomerDisplay({
         status: 'completed',
-        cartItems,
-        subtotal: getSubtotal(),
-        discountAmount,
-        surchargeAmount,
+        cartItems: paid?.cartItems || cartItems,
+        subtotal: paid?.subtotal ?? getSubtotal(),
+        discountAmount: paid?.discountAmount ?? discountAmount,
+        surchargeAmount: paid?.surchargeAmount ?? surchargeAmount,
         total: completedSale.totalAmount,
-        selectedCustomer,
+        selectedCustomer: paid ? paid.selectedCustomer : selectedCustomer,
+        cashierName: completedSale.cashierName,
         paymentInfo: {
           mode: paymentMode,
           givenCash: parsedCash,
@@ -194,10 +203,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
       setCheckoutError('Yeni ürünlerin tutarı değişim bedelinden düşük olamaz.')
       return
     }
+    const processingId = usePosStore.getState().activeCartId
+    if (!beginCheckout(processingId)) {
+      setCheckoutError('Barkod sorgusunun veya devam eden işlemin tamamlanmasını bekleyin.')
+      return
+    }
     submitting.current = true
     setIsProcessing(true)
     try {
       const payload = pendingPayload.current || {
+        posCartId: checkoutCartId.current,
         items: cartItems,
         exchange,
         totalAmount: total,
@@ -217,13 +232,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
       }
 
       if (payload.paymentType?.giftVoucher) {
+        flushPosCarts()
         localStorage.setItem(PENDING_VOUCHER_CHECKOUT, JSON.stringify(payload))
         pendingPayload.current = payload
       }
+      const { posCartId: _localCartId, ...salePayload } = payload
       const res = await fetch('/api/sales', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(salePayload),
       })
 
       if (!res.ok) {
@@ -236,8 +253,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
       }
 
       const saleData = await res.json()
+      completedCart.current = {
+        ...cartContents(usePosStore.getState()),
+        cartItems: payload.items,
+        cashierName: payload.cashierName,
+        selectedCustomer: saleData.customer || (payload.customerId === selectedCustomer?.id ? selectedCustomer : null),
+        discountAmount: payload.discountAmount - (payload.exchange?.credit || 0),
+        surchargeAmount: payload.surchargeAmount || 0,
+        subtotal: payload.items.reduce((sum: number, item: any) => sum + item.unitPrice * item.quantity, 0),
+        total: saleData.totalAmount,
+      }
       localStorage.removeItem(PENDING_VOUCHER_CHECKOUT); pendingPayload.current = null
       setCompletedSale(saleData)
+      // Remove only this paid basket, immediately, so reopening the app cannot
+      // restore it as an unpaid sale. Other waiting customers stay intact.
+      completeCart(payload.posCartId || checkoutCartId.current)
       setIsProcessing(false)
       notifyDataChanged()
 
@@ -248,11 +278,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
     } catch (err: any) {
       setCheckoutError(`Tahsilat sırasında hata oluştu: ${err.message || 'Bağlantı hatası'}`)
       setIsProcessing(false)
-    } finally { submitting.current = false }
+    } finally { submitting.current = false; endCheckout(processingId) }
   }
 
   const handleFinish = () => {
-    clearCart()
+    const current = usePosStore.getState()
+    syncCustomerDisplay({
+      status: current.cartItems.length ? 'cart' : 'idle', force: true,
+      cartItems: current.cartItems, subtotal: current.getSubtotal(), total: current.getTotal(),
+      discountAmount: current.discountAmount, surchargeAmount: current.surchargeAmount,
+      selectedCustomer: current.selectedCustomer, cashierName: current.cashierName,
+      activeCampaign: current.activeCampaign,
+    })
     setCompletedSale(null)
     onSuccess()
     onClose()
@@ -294,25 +331,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
     setReceiptPrintFeedback(null)
 
     try {
+      const paid = completedCart.current
       const receiptData = normalizeSaleToReceiptData(
         saleToPrint,
         {
           storeName,
           storeAddress,
-          cashierName,
+          cashierName: paid?.cashierName || cashierName,
           receiptFooterNote,
           vatRate,
           receiptPrinter,
           receiptPrintMode,
-          selectedCustomer,
-          cartItems,
-          discountAmount,
-          surchargeAmount,
-          getTotal,
-          getSubtotal,
+          selectedCustomer: paid ? paid.selectedCustomer : selectedCustomer,
+          cartItems: paid?.cartItems || cartItems,
+          discountAmount: paid?.discountAmount ?? discountAmount,
+          surchargeAmount: paid?.surchargeAmount ?? surchargeAmount,
+          getTotal: () => paid?.total ?? getTotal(),
+          getSubtotal: () => paid?.subtotal ?? getSubtotal(),
         },
         {
-          cartItems,
+          cartItems: paid?.cartItems || cartItems,
           givenCash: parseDecimal(givenCash),
           paymentMode,
           cashAmount,
@@ -507,7 +545,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ isOpen, onClose, o
                           onChange={(e) => {
                             const val = parseDecimal(e.target.value)
                             setCardAmount(val)
-                            setCashAmount(Math.max(0, Number((total - val).toFixed(2))))
+                            setCashAmount(Math.max(0, Number((payable - val).toFixed(2))))
                           }}
                           className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded text-xs font-bold text-slate-900"
                         />

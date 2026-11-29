@@ -23,7 +23,20 @@ import { usePosStore } from '../../store/usePosStore'
 import { ReturnModal } from '../Customer/ReturnModal'
 import { printReceipt, normalizeSaleToReceiptData } from '../../utils/printReceipt'
 
+const CashierReportView = React.lazy(() => import('./CashierReportView'))
+
 export const SalesHistoryView: React.FC = () => {
+  const [view, setView] = useState<'sales' | 'cashiers'>('sales')
+  return <div className="h-full flex flex-col">
+    <nav aria-label="Satış raporu bölümleri" className="px-5 py-2 bg-white border-b flex gap-2 shrink-0">
+      <button type="button" onClick={() => setView('sales')} className={`px-4 py-2 rounded-lg text-xs font-bold ${view === 'sales' ? 'bg-blue-700 text-white' : 'text-slate-600 bg-slate-100'}`}>Ciro ve Satışlar</button>
+      <button type="button" onClick={() => setView('cashiers')} className={`px-4 py-2 rounded-lg text-xs font-bold ${view === 'cashiers' ? 'bg-blue-700 text-white' : 'text-slate-600 bg-slate-100'}`}>Personel Satışları ve Primler</button>
+    </nav>
+    <div className="flex-1 min-h-0">{view === 'sales' ? <SalesHistoryContent /> : <React.Suspense fallback={<p className="p-5">Personel raporu açılıyor…</p>}><CashierReportView /></React.Suspense>}</div>
+  </div>
+}
+
+const SalesHistoryContent: React.FC = () => {
   const { receiptFooterNote, storeName, storeAddress, vatRate, receiptPrinter, receiptPrintMode } = usePosStore()
   const [sales, setSales] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(false)
@@ -400,8 +413,10 @@ export const SalesHistoryView: React.FC = () => {
     }
   }
 
+  if (reportError) return <div className="h-full flex items-center justify-center bg-slate-100"><button type="button" title={reportError} onClick={() => fetchSales()} className="px-5 py-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-600">Raporu yeniden yükle</button></div>
+
   return (
-    <div className="h-[calc(100vh-3.5rem)] bg-slate-100 p-5 overflow-y-auto select-none font-sans">
+    <div className="h-full bg-slate-100 p-5 overflow-y-auto select-none font-sans">
       <div className="max-w-7xl mx-auto space-y-4">
         {/* DATE & TIME RANGE FILTER BAR */}
         <div className="glass-panel rounded-2xl p-4 shadow-md space-y-3">
@@ -561,13 +576,6 @@ export const SalesHistoryView: React.FC = () => {
           </div>
         </div>
 
-        {reportError && <p role="alert" className="p-3 bg-rose-50 text-rose-800 rounded-lg text-sm">Rapor hesaplanamadı: {reportError}. Güncel toplamlar gösterilemiyor.</p>}
-        {!!serverStats?.legacyReviewCount && <p role="alert" className="p-3 bg-amber-50 text-amber-900 rounded-lg text-sm">Bu dönemde {serverStats.legacyReviewCount} eski iade kaydının tutarı veya tarihi kontrol gerektiriyor. Eski değişim kayıtları da bu sayıya dahildir; kayıtlı tutarlar korunmuştur.</p>}
-        <p className="text-xs text-slate-600">Tahsilat ve iadeler işlem gününe yansır. Aşağıdaki fiş listesi satış tarihine göre filtrelenir.</p>
-        {serverStats && <div className="text-xs text-purple-800 bg-purple-50 rounded-lg p-3 space-y-1">
-          <p>Bu filtrede çek oluşturma tahsilatı: <strong>{(serverStats.voucherIssueCash + serverStats.voucherIssueCard).toFixed(2)} TL</strong> ({serverStats.voucherIssueCount} çek; nakit {serverStats.voucherIssueCash.toFixed(2)} TL / kart {serverStats.voucherIssueCard.toFixed(2)} TL). Kasa cirosuna dahildir.</p>
-          <p>Alışverişlerde kullanılan net çek bakiyesi: {(serverStats.netGiftVoucher || 0).toFixed(2)} TL. Yeniden tahsilat sayılmaz. Ücretsiz mağaza çekleri tahsilata dahil edilmez.</p>
-        </div>}
         {/* TOP DYNAMIC KPI CARDS (Net Ciro, Satılan Ürün Adedi, Net Nakit Kasa, Net Kart, Toplam İadeler) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           {/* Net Dönem Cirosu */}
@@ -731,28 +739,6 @@ export const SalesHistoryView: React.FC = () => {
             </div>
           </div>
 
-          {printFeedback && (
-            <div
-              className={`p-2.5 mx-3.5 mt-3 rounded-xl text-xs font-semibold flex items-center justify-between shadow-2xs ${
-                printFeedback.type === 'success'
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
-                  : 'bg-amber-50 text-amber-800 border border-amber-300'
-              }`}
-            >
-              <span className="flex items-center space-x-1.5">
-                <span>{printFeedback.type === 'success' ? '🧾' : '⚠️'}</span>
-                <span>{printFeedback.text}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setPrintFeedback(null)}
-                className="ml-2 font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-          )}
-
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-700">
@@ -840,7 +826,7 @@ export const SalesHistoryView: React.FC = () => {
                               ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                               : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
                           } disabled:opacity-60`}
-                          title="Fiş Kes / Yazdır"
+                          title={printFeedback?.text || "Fiş Kes / Yazdır"}
                         >
                           {printingSaleId === sale.id ? (
                             <>

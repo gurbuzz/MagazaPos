@@ -6,7 +6,6 @@ import {
   ShieldCheck,
   Lock,
   Store,
-  User,
   Hash,
   Check,
   Database,
@@ -30,12 +29,13 @@ import {
   Printer,
 } from 'lucide-react'
 import QRCode from 'qrcode'
-import { usePosStore } from '../../store/usePosStore'
+import { flushPosCarts, usePosStore } from '../../store/usePosStore'
 import { useKeyboardStore } from '../../store/useKeyboardStore'
 import { syncCustomerDisplay } from '../../utils/customerDisplaySync'
 import { printReceipt } from '../../utils/printReceipt'
 import lufianLogo from '../../assets/lufian-og.png'
 import jackJonesLogo from '../../assets/org_logo.svg'
+import { CashierSettings } from './CashierSettings'
 
 interface SystemSettingsModalProps {
   isOpen: boolean
@@ -67,9 +67,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
     lockApp,
   } = usePosStore()
 
-  const [activeTab, setActiveTab] = useState<'general' | 'receipt' | 'display' | 'network' | 'database' | 'update'>('general')
-  const cartItems = usePosStore(state => state.cartItems)
-  const exchange = usePosStore(state => state.exchange)
+  const [activeTab, setActiveTab] = useState<'general' | 'cashiers' | 'receipt' | 'display' | 'network' | 'database' | 'update'>('general')
   const [updateStatus, setUpdateStatus] = useState<import('../../../../shared/appUpdates').AppUpdateStatus>({ state: 'idle' })
   useEffect(() => {
     let active = true
@@ -86,8 +84,9 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
   const runUpdateAction = async (action: 'checkUpdates' | 'downloadUpdate' | 'installUpdate') => {
     if (!window.electron) { setUpdateStatus({ state: 'error', message: 'Bu özellik masaüstü uygulamasında kullanılabilir.' }); return }
     if (action === 'installUpdate') {
-      if (cartItems.length || exchange) { setUpdateStatus({ state: 'downloaded', message: 'Önce açık satışı veya değişimi tamamlayın ya da sepeti temizleyin.' }); return }
+      if (usePosStore.getState().hasUnfinishedPosWork()) { setUpdateStatus({ state: 'downloaded', message: 'Önce açık ve bekleyen sepetleri, barkod sorgularını ve çek işlemlerini tamamlayın ya da sepetleri temizleyin.' }); return }
       if (!window.confirm('Veritabanı yedeklenip uygulama kapatılacak ve güncelleme kurulacak. Devam edilsin mi?')) return
+      flushPosCarts()
       setUpdateStatus({ state: 'installing' })
     }
     if (action !== 'installUpdate') setUpdateStatus(previous => ({ currentVersion: previous.currentVersion, state: action === 'checkUpdates' ? 'checking' : 'downloading' }))
@@ -114,7 +113,6 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
 
   const [formStoreName, setFormStoreName] = useState(storeName)
   const [formStoreAddress, setFormStoreAddress] = useState(storeAddress)
-  const [formCashierName, setFormCashierName] = useState(cashierName)
   const [formPinCode, setFormPinCode] = useState(pinCode)
   const [formReceiptPrefix, setFormReceiptPrefix] = useState(receiptPrefix)
   const [formReceiptFooter, setFormReceiptFooter] = useState(receiptFooterNote)
@@ -228,7 +226,6 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
   useEffect(() => {
     setFormStoreName(storeName)
     setFormStoreAddress(storeAddress)
-    setFormCashierName(cashierName)
     setFormPinCode(pinCode)
     setFormReceiptPrefix(receiptPrefix)
     setFormReceiptFooter(receiptFooterNote)
@@ -301,6 +298,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (activeTab === 'cashiers') return
     setSettingsError(null)
 
     if (!formPinCode || formPinCode.length !== 4 || !/^\d{4}$/.test(formPinCode)) {
@@ -311,7 +309,6 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
     updateSystemSettings({
       storeName: (formStoreName || '').trim() || 'JACK & JONES',
       storeAddress: (formStoreAddress || '').trim(),
-      cashierName: (formCashierName || '').trim() || 'Kasiyer 1',
       pinCode: formPinCode,
       receiptPrefix: (formReceiptPrefix || '').trim() || 'FIS-',
       receiptFooterNote: (formReceiptFooter || '').trim(),
@@ -357,7 +354,7 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
         {
           receiptNo: `${formReceiptPrefix || 'FIS-'}TEST`,
           createdAt: new Date(),
-          cashierName: formCashierName || 'Kasiyer 1',
+          cashierName: cashierName || 'Kasiyer 1',
           totalAmount: 149.90,
           subtotal: 149.90,
           paymentMode: 'CASH',
@@ -663,9 +660,9 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 select-none font-sans">
-      <div className="glass-modal rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl space-y-0">
+      <div role="dialog" aria-modal="true" aria-label="Sistem ve Kasa Ayarları" className="glass-modal rounded-3xl max-w-5xl w-full max-h-[92vh] overflow-hidden shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div className="px-6 lg:px-8 py-5 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
           <div className="flex items-center space-x-3">
             <div className="bg-white px-2 py-1 rounded-md border border-slate-200 shadow-2xs flex items-center space-x-1.5">
               <img
@@ -708,7 +705,8 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
         </div>
 
         {/* Tab Navigation */}
-        <div className="px-5 pt-2 bg-slate-50 border-b border-slate-200 flex space-x-1">
+        <div className="px-6 lg:px-8 pt-3 bg-slate-50/70 border-b border-slate-100 flex space-x-2 overflow-x-auto shrink-0">
+          <button type="button" onClick={() => setActiveTab('cashiers')} className={`px-3.5 py-1.5 text-xs font-semibold rounded-t border-b-2 shrink-0 ${activeTab === 'cashiers' ? 'bg-white border-blue-700 text-blue-700' : 'border-transparent text-slate-600'}`}>Personel ve Prim</button>
           <button
             onClick={() => setActiveTab('general')}
             className={`px-3.5 py-1.5 text-xs font-semibold rounded-t transition border-b-2 ${
@@ -777,7 +775,8 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
         </div>
 
         {/* Settings Form */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-5 max-h-[70vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-6 lg:p-8 space-y-6 overflow-y-auto min-h-0">
+          {activeTab === 'cashiers' && <CashierSettings />}
           {activeTab === 'update' && (
             <div className="space-y-3 text-sm">
               <h4 className="font-bold">Uygulama Güncellemesi</h4>
@@ -809,8 +808,8 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
 
           {/* TAB 1: General & Security */}
           {activeTab === 'general' && (
-            <div className="space-y-3.5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+              <div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center space-x-1.5">
                     <Store className="w-3.5 h-3.5 text-blue-700" />
@@ -825,19 +824,6 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
                   />
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 flex items-center space-x-1.5">
-                    <User className="w-3.5 h-3.5 text-blue-700" />
-                    <span>Aktif Kasiyer Adı</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={formCashierName}
-                    onChange={(e) => setFormCashierName(e.target.value)}
-                    placeholder="Örn: Ahmet Yılmaz"
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded text-slate-900 text-xs font-semibold focus:ring-1 focus:ring-blue-600 focus:outline-none"
-                  />
-                </div>
               </div>
 
               <div>
@@ -1795,14 +1781,14 @@ export const SystemSettingsModal: React.FC<SystemSettingsModalProps> = ({ isOpen
                 onClick={onClose}
                 className="px-3.5 py-1.5 bg-slate-100 text-slate-700 text-xs font-semibold rounded hover:bg-slate-200 transition border border-slate-200"
               >
-                İptal
+                {activeTab === 'cashiers' ? 'Kapat' : 'İptal'}
               </button>
-              <button
+              {activeTab !== 'cashiers' && <button
                 type="submit"
                 className="px-4 py-1.5 bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold rounded transition shadow-2xs"
               >
                 Ayarları Kaydet
-              </button>
+              </button>}
             </div>
           </div>
         </form>

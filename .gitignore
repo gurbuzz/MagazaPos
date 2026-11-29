@@ -28,6 +28,7 @@ prisma/*.db-wal
 
 # Local Device License (Must not be shared across PCs)
 data/license.json
+data/cashiers.json*
 
 # Environment Variables
 .env
