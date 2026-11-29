@@ -19,7 +19,6 @@ import {
   CheckCircle2,
   PackageMinus,
   Edit2,
-  Undo2,
 } from 'lucide-react'
 import { usePosStore } from '../../store/usePosStore'
 import { PENDING_VOUCHER_CHECKOUT } from '../../utils/giftVoucherPending'
@@ -731,14 +730,6 @@ export const PosView: React.FC = () => {
           )}
 
           <div className="flex items-center space-x-1 shrink-0">
-            <button
-              onClick={() => setIsReturnModalOpen(true)}
-              className="px-2 py-0.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded text-[10px] font-semibold transition flex items-center space-x-1 shadow-2xs"
-              title="Eski Fişten Ürün İadesi Yap (Kasadan Düş & Stoğa Al)"
-            >
-              <Undo2 className="w-2.5 h-2.5 text-amber-700" />
-              <span>İade</span>
-            </button>
             <button
               onClick={() => setIsExchangeModalOpen(true)}
               className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded text-[10px] font-semibold transition flex items-center space-x-1 shadow-2xs"
