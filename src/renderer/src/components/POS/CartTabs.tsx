@@ -15,9 +15,9 @@ export function CartTabs({ disabled }: { disabled: boolean }) {
     document.getElementById(`cart-tab-${state.activeCartId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [state.activeCartId])
 
-  return <div className="shrink-0 space-y-2">
+  return <div className="min-w-0 flex-1 space-y-2">
     <div className="flex items-center gap-2 min-w-0">
-      <div role="tablist" aria-label="Müşteri sepetleri" className="flex gap-2 overflow-x-auto min-w-0 flex-1 pb-1" onKeyDown={event => {
+      <div role="tablist" aria-label="Müşteri sepetleri" className="flex gap-2 overflow-x-auto min-w-0 flex-1" onKeyDown={event => {
         if (disabled || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
         const index = carts.findIndex(cart => cart.id === state.activeCartId)
@@ -42,11 +42,16 @@ export function CartTabs({ disabled }: { disabled: boolean }) {
           </div>
         })}
       </div>
-      <button type="button" disabled={disabled || carts.length >= MAX_POS_CARTS || !hasCartContents(state)} title={carts.length >= MAX_POS_CARTS ? `En fazla ${MAX_POS_CARTS} sepet açılabilir.` : 'Bu sepeti sakla ve yeni müşteriye geç'} onClick={() => state.createCart()} className="shrink-0 flex items-center gap-2 px-3 py-3 rounded-xl bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 disabled:opacity-35 disabled:cursor-not-allowed"><Plus size={17} /><span>Beklet ve yeni sepet</span></button>
     </div>
     {removing && <div role="alert" className="flex items-center justify-between gap-3 px-3 py-2 bg-rose-50 rounded-xl text-xs text-rose-800">
       <span>Sepet {removing.number} ve içindekiler silinsin mi?</span>
       <div className="flex gap-3"><button type="button" disabled={disabled} className="font-bold p-1" onClick={() => { state.removeCart(removing.id); setRemovingId(null) }}>Sepeti sil</button><button type="button" className="p-1" onClick={() => setRemovingId(null)}>Vazgeç</button></div>
     </div>}
   </div>
+}
+
+export function NewCartButton({ disabled }: { disabled: boolean }) {
+  const state = usePosStore()
+  const atLimit = state.suspendedCarts.length + 1 >= MAX_POS_CARTS
+  return <button type="button" disabled={disabled || atLimit || !hasCartContents(state)} title={atLimit ? `En fazla ${MAX_POS_CARTS} sepet açılabilir.` : 'Bu sepeti sakla ve yeni müşteriye geç'} onClick={() => state.createCart()} className="shrink-0 flex items-center gap-2 px-3 py-2.5 rounded-xl bg-blue-700 text-white text-sm font-semibold hover:bg-blue-800 disabled:opacity-35 disabled:cursor-not-allowed"><Plus size={17} /><span>Beklet ve yeni sepet</span></button>
 }

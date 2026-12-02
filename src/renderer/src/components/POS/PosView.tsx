@@ -21,7 +21,7 @@ import { syncActiveCartToDisplay, usePosStore } from '../../store/usePosStore'
 import { PENDING_VOUCHER_CHECKOUT } from '../../utils/giftVoucherPending'
 import { CheckoutModal } from './CheckoutModal'
 import { CashierSelect } from './CashierSelect'
-import { CartTabs } from './CartTabs'
+import { CartTabs, NewCartButton } from './CartTabs'
 import { CampaignModal } from './CampaignModal'
 import { CustomerSelectModal } from '../Customer/CustomerSelectModal'
 import { ExchangeModal } from './ExchangeModal'
@@ -417,27 +417,27 @@ export const PosView: React.FC = () => {
   const subtotal = getSubtotal()
   const total = getTotal()
   const awaitingScan = Boolean(pendingCartScans[activeCartId])
+  const cartActionsDisabled = Boolean(processingCartId) || isLoading || isCheckoutOpen || Boolean(localStorage.getItem(PENDING_VOUCHER_CHECKOUT))
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-[#f4f6fa] p-3 lg:p-5 gap-4 relative">
+    <div className="h-full min-h-0 flex flex-col bg-[#f4f6fa] p-3 lg:p-4 gap-3 relative">
       {scanToast && <div role="status" className={`absolute top-3 left-1/2 -translate-x-1/2 z-40 max-w-xl flex items-center gap-3 px-4 py-3 rounded-2xl shadow-lg text-sm border ${scanToast.type === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-white border-slate-200 text-slate-700'}`}>
         {scanToast.type === 'error' ? <AlertCircle size={18} className="shrink-0" /> : <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />}<span>{scanToast.message}</span><button type="button" aria-label="Bildirimi kapat" onClick={() => setScanToast(null)} className="p-1"><X size={15} /></button>
       </div>}
 
       <fieldset disabled={Boolean(processingCartId)} className="contents">
-      <div className="flex items-center justify-between gap-3 shrink-0">
-        <div><h1 className="text-xl lg:text-2xl font-bold tracking-tight text-slate-900">{isStockOnlyMode ? 'Stok çıkışı' : 'Yeni satış'}</h1></div>
-        <div className="flex gap-2">
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3 shrink-0 min-w-0">
+        <CartTabs disabled={cartActionsDisabled} />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button type="button" onClick={() => setIsProductSearchOpen(true)} className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700"><Search size={17} />Ürün ara</button>
+          <NewCartButton disabled={cartActionsDisabled} />
           <button type="button" onClick={() => setIsExchangeModalOpen(true)} className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-semibold text-slate-600 hover:border-blue-300 hover:text-blue-700"><RotateCcw size={17} />Değişim</button>
         </div>
       </div>
 
-      <CartTabs disabled={Boolean(processingCartId) || isLoading || isCheckoutOpen || Boolean(localStorage.getItem(PENDING_VOUCHER_CHECKOUT))} />
-
-      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_340px] gap-4 lg:gap-5 overflow-y-auto md:overflow-hidden">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_300px] gap-3 lg:gap-4 overflow-y-auto md:overflow-hidden">
         <section id="pos-sale-cart" role="tabpanel" aria-labelledby={`cart-tab-${activeCartId}`} className="min-h-[300px] md:min-h-0 bg-white border border-slate-200 rounded-2xl flex flex-col overflow-hidden shadow-sm">
-          <div className="p-4 lg:p-5 border-b border-slate-100 shrink-0">
+          <div className="px-4 py-3 border-b border-slate-100 shrink-0">
             <form onSubmit={handleBarcodeSubmit} className="flex items-center gap-3">
               <div className="relative flex-1 min-w-0"><Barcode className="absolute left-4 top-3.5 text-blue-600" size={22} /><input ref={barcodeInputRef} aria-label="Barkod" type="text" value={barcodeInput} onChange={e => setBarcodeInput(e.target.value.replace(/\*/g, ''))} placeholder="Barkod okutun veya yazın" className="h-12 w-full pl-12 pr-4 bg-slate-50 border border-slate-200 rounded-xl text-base placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-50 font-mono" /></div>
               <button type="submit" disabled={!barcodeInput.trim()} className="h-12 px-5 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-sm font-semibold disabled:opacity-40">Ekle</button>
@@ -461,10 +461,10 @@ export const PosView: React.FC = () => {
           <div className="border-t border-slate-100 px-5 py-3 flex justify-between text-xs text-slate-400 shrink-0"><span>{cartItems.length} kalem ürün</span><span>{cartItems.reduce((sum, item) => sum + item.quantity, 0)} adet</span></div>
         </section>
 
-        <aside aria-label="Satış özeti" className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 xl:p-5 flex flex-col gap-5 overflow-y-auto min-h-0">
+        <aside aria-label="Satış özeti" className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 xl:p-4 flex flex-col gap-3 overflow-y-auto min-h-0">
           <CashierSelect onValidityChange={setCashierReady} />
-          <div className="space-y-2"><div className="flex justify-between items-center"><span className="text-xs font-semibold text-slate-500 flex gap-2 items-center"><UserCheck size={15} />Müşteri</span>{selectedCustomer && <button type="button" onClick={clearSelectedCustomer} aria-label="Müşteriyi kaldır" className="text-slate-400 p-1"><X size={13} /></button>}</div><button type="button" onClick={() => setIsCustomerModalOpen(true)} className="w-full text-left flex justify-between gap-2 items-center px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"><span className="font-semibold text-slate-700 truncate">{selectedCustomer ? `${selectedCustomer.firstName} ${selectedCustomer.lastName}` : 'Müşteri seç'}</span><Plus size={15} className="text-slate-400 shrink-0" /></button></div>
-          {!isStockOnlyMode && <div className="space-y-2"><div className="flex justify-between items-center"><label htmlFor="sale-campaign" className="text-xs font-semibold text-slate-500 flex gap-2 items-center"><Tag size={15} />Kampanya</label><button type="button" onClick={() => setIsCampaignModalOpen(true)} aria-label="Kampanya ayarları" className="text-slate-400 p-1"><Settings2 size={15} /></button></div><select id="sale-campaign" value={activeCampaign?.id || ''} onChange={e => applyCampaign(campaigns.find(c => c.id === e.target.value) || null)} className="w-full px-3 py-3 border border-slate-200 bg-slate-50 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-100"><option value="">Kampanya seç</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
+          <div className="space-y-1.5"><div className="flex justify-between items-center"><span className="text-xs font-semibold text-slate-500 flex gap-2 items-center"><UserCheck size={15} />Müşteri</span>{selectedCustomer && <button type="button" onClick={clearSelectedCustomer} aria-label="Müşteriyi kaldır" className="text-slate-400 p-1"><X size={13} /></button>}</div><button type="button" onClick={() => setIsCustomerModalOpen(true)} className="w-full text-left flex justify-between gap-2 items-center px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm"><span className="font-semibold text-slate-700 truncate">{selectedCustomer ? `${selectedCustomer.firstName} ${selectedCustomer.lastName}` : 'Müşteri seç'}</span><Plus size={15} className="text-slate-400 shrink-0" /></button></div>
+          {!isStockOnlyMode && <div className="space-y-1.5"><div className="flex justify-between items-center"><label htmlFor="sale-campaign" className="text-xs font-semibold text-slate-500 flex gap-2 items-center"><Tag size={15} />Kampanya</label><button type="button" onClick={() => setIsCampaignModalOpen(true)} aria-label="Kampanya ayarları" className="text-slate-400 p-1"><Settings2 size={15} /></button></div><select id="sale-campaign" value={activeCampaign?.id || ''} onChange={e => applyCampaign(campaigns.find(c => c.id === e.target.value) || null)} className="w-full px-3 py-2 border border-slate-200 bg-slate-50 rounded-xl text-sm text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-100"><option value="">Kampanya seç</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>}
 
           <div className="mt-auto pt-4 border-t border-slate-100 space-y-3">
             {isStockOnlyMode ? <div className="flex items-center justify-between"><span className="text-sm text-slate-500">Stok çıkışı</span><span className="font-bold text-2xl text-slate-800">{cartItems.reduce((sum, item) => sum + item.quantity, 0)} <span className="text-sm font-normal text-slate-400">adet</span></span></div> : <>

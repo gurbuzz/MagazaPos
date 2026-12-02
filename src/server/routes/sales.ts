@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { Prisma } from '@prisma/client'
 import { prisma } from '../db'
 import { GiftVoucherError, moneyCents, redeemVoucher, refundVoucher } from '../services/giftVouchers'
 
@@ -150,6 +151,49 @@ salesRouter.get('/stats', async (req, res) => {
     })
   } catch (error: any) {
     res.status(error instanceof GiftVoucherError ? 400 : 500).json({ error: error.message })
+  }
+})
+
+// Receipt lookup is independent of history pagination and report date filters.
+salesRouter.get('/receipt', async (req, res) => {
+  try {
+    const receiptNo = typeof req.query.receiptNo === 'string' ? req.query.receiptNo.trim() : ''
+    const normalized = receiptNo.toLowerCase().replace(/[*_\s-]/g, '')
+    if (!normalized || receiptNo.length > 200) {
+      res.status(400).json({ error: 'Geçerli bir fiş numarası girin.' })
+      return
+    }
+
+    // Use the unique index first for normal scans. Older scanner formats can
+    // omit separators; normalize in SQLite across all receipts, not the last 100.
+    let match = await prisma.sale.findUnique({ where: { receiptNo }, select: { id: true } })
+    if (!match) {
+      const normalizedColumn = Prisma.sql`LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE("receiptNo", '*', ''), '_', ''), '-', ''), ' ', ''), char(9), ''), char(10), ''), char(13), ''), char(160), ''))`
+      let matches = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Sale" WHERE ${normalizedColumn} = ${normalized} LIMIT 2
+      `
+      if (!matches.length && normalized.length >= 4) {
+        matches = await prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Sale" WHERE instr(${normalizedColumn}, ${normalized}) > 0 LIMIT 2
+        `
+      }
+      if (matches.length > 1) {
+        res.status(409).json({ error: 'Birden fazla fiş bulundu. Lütfen fiş numarasının tamamını girin.' })
+        return
+      }
+      match = matches[0] || null
+    }
+    if (!match) {
+      res.status(404).json({ error: `"${receiptNo}" numaralı fiş bulunamadı.` })
+      return
+    }
+    const sale = await prisma.sale.findUniqueOrThrow({
+      where: { id: match.id },
+      include: { customer: true, items: { include: { variant: { include: { product: true } } } } },
+    })
+    res.json(formatSale(sale))
+  } catch (error: any) {
+    res.status(500).json({ error: error.message })
   }
 })
 

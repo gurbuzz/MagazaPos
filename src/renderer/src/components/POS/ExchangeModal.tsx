@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { X, Search, RotateCcw, AlertCircle, CheckCircle2, Sparkles, ArrowRight } from 'lucide-react'
 import { usePosStore } from '../../store/usePosStore'
+import { findReceipt } from '../../utils/findReceipt'
 import { exchangeCredit } from '../../../../shared/exchanges'
 
 interface ExchangeModalProps {
@@ -64,70 +65,7 @@ export const ExchangeModal: React.FC<ExchangeModalProps> = ({ isOpen, onClose })
     setSuccessMsg('')
 
     try {
-      // 1. Temizlenen barkod / fiş numarası ile sorgula
-      let res = await fetch(`/api/sales?search=${encodeURIComponent(cleanSearch)}`)
-      if (!res.ok) throw new Error('Fiş arama başarısız.')
-      let data = await res.json()
-
-      const normSearch = cleanSearch.toLowerCase().replace(/[*_\s-]/g, '')
-
-      const hasMatch = (list: any[]) =>
-        Array.isArray(list) &&
-        list.some((s: any) => {
-          const normReceipt = String(s.receiptNo || '').toLowerCase().replace(/[*_\s-]/g, '')
-          return (
-            s.receiptNo?.toLowerCase() === cleanSearch.toLowerCase() ||
-            (normSearch.length > 0 && normReceipt === normSearch) ||
-            (normSearch.length > 0 && normReceipt.includes(normSearch))
-          )
-        })
-
-      // Doğrudan eşleşme yoksa (örneğin veritabanında tire varken barkod sadece sayı geldiyse)
-      if (!hasMatch(data)) {
-        // Alternatif 1: Sadece rakamları alarak sorgula
-        const numericOnly = cleanSearch.replace(/\D/g, '')
-        if (numericOnly && numericOnly !== cleanSearch && numericOnly.length >= 4) {
-          const resNum = await fetch(`/api/sales?search=${encodeURIComponent(numericOnly)}`)
-          if (resNum.ok) {
-            const numData = await resNum.json()
-            if (hasMatch(numData)) {
-              data = numData
-            }
-          }
-        }
-      }
-
-      if (!hasMatch(data)) {
-        // Alternatif 2: Son fişleri çekip istemci tarafında normalize ederek eşleştir
-        const resRecent = await fetch('/api/sales?limit=100')
-        if (resRecent.ok) {
-          const recentData = await resRecent.json()
-          if (Array.isArray(recentData)) {
-            const matchedRecent = recentData.filter((s: any) => {
-              const normReceipt = String(s.receiptNo || '').toLowerCase().replace(/[*_\s-]/g, '')
-              return (
-                normSearch.length > 0 &&
-                (normReceipt === normSearch ||
-                  normReceipt.includes(normSearch) ||
-                  normSearch.includes(normReceipt))
-              )
-            })
-            if (matchedRecent.length > 0) {
-              data = matchedRecent
-            }
-          }
-        }
-      }
-
-      const exact =
-        data.find((s: any) => {
-          const normReceipt = String(s.receiptNo || '').toLowerCase().replace(/[*_\s-]/g, '')
-          return (
-            s.receiptNo?.toLowerCase() === cleanSearch.toLowerCase() ||
-            (normSearch.length > 0 && normReceipt === normSearch) ||
-            (normSearch.length > 0 && normReceipt.includes(normSearch))
-          )
-        }) || (data.length === 1 ? data[0] : null)
+      const exact = await findReceipt(cleanSearch)
 
       if (!exact) {
         setErrorMsg(`"${cleanSearch}" numaralı fiş bulunamadı.`)

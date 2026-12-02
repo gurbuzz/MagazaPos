@@ -104,6 +104,58 @@ test('revenue, returns, exchanges and safe legacy upgrade against an isolated da
       totalAmount: price - credit, discountAmount: credit, paymentType: { cash: price - credit, card: 0 },
     })
 
+    await t.test('receipt lookup finds previous-day and older scans beyond the latest 100 sales', async () => {
+      const previous = await sale('RECEIPT-LOOKUP', 1000)
+      const today = await sale('RECEIPT-LOOKUP-TODAY', 500)
+      const previousNo = 'FIS-261201-081520-4821'
+      const todayNo = 'FIS-261202-091625-5932'
+      await runtimeDb!.sale.update({ where: { id: previous.id }, data: { receiptNo: previousNo, createdAt: new Date(Date.now() - 86400000) } })
+      await runtimeDb!.sale.update({ where: { id: today.id }, data: { receiptNo: todayNo } })
+      await runtimeDb!.$transaction(Array.from({ length: 125 }, (_, i) => runtimeDb!.sale.create({ data: {
+        receiptNo: `RECENT-LOOKUP-${i}`, totalAmount: 0, paymentType: 'CASH',
+      } })))
+
+      // Reproduce the old path: a separator-free scan fails the history search
+      // and the previous-day receipt is outside its fallback of 100 recent sales.
+      const stripped = previousNo.replace(/-/g, '')
+      const legacySearch = await fetch(base + '/sales?' + new URLSearchParams({ search: stripped })).then(r => r.json()) as any[]
+      assert.equal(legacySearch.length, 0)
+      const recent = await fetch(base + '/sales?limit=100').then(r => r.json()) as any[]
+      assert.equal(recent.length, 100)
+      assert.ok(!recent.some(s => s.id === previous.id))
+
+      const lookup = async (receiptNo: string, status = 200) => {
+        const res = await fetch(base + '/sales/receipt?' + new URLSearchParams({
+          receiptNo, startDate: new Date().toISOString(), endDate: new Date().toISOString(), limit: '1',
+        }))
+        const result = await res.json() as any
+        assert.equal(res.status, status, JSON.stringify(result))
+        return result
+      }
+      for (const scan of [previousNo, `*${previousNo}*`, stripped.toLowerCase(), previousNo.replace(/-/g, '_'), previousNo.replace(/-/g, ' \t'), previousNo.replace(/\D/g, '')]) {
+        const found = await lookup(scan)
+        assert.equal(found.id, previous.id)
+        assert.equal(found.items[0].variant.product.name, 'Test product')
+        assert.equal(found.receiptAmount, 1000)
+      }
+      assert.equal((await lookup(todayNo)).id, today.id)
+      assert.equal((await lookup(todayNo.replace(/-/g, ''))).id, today.id)
+
+      await runtimeDb!.sale.update({ where: { id: previous.id }, data: { createdAt: new Date('2020-01-01T10:00:00Z') } })
+      const found = await lookup(stripped)
+      assert.equal(found.id, previous.id, 'Lookup must also find receipts from years ago')
+      const replacement = await exchange('RECEIPT-LOOKUP-EXCHANGE', found, 1000)
+      assert.equal(replacement.paymentType.exchange.saleId, previous.id)
+      assert.equal((await lookup(stripped)).items[0].returnedQuantity, 1)
+
+      await runtimeDb!.$transaction(['DUPE-778899', 'DUPE_778899'].map(receiptNo => runtimeDb!.sale.create({ data: { receiptNo, totalAmount: 0, paymentType: 'CASH' } })))
+      assert.equal((await lookup('DUPE-778899')).receiptNo, 'DUPE-778899', 'Literal matches take priority')
+      assert.match((await lookup('dupe778899', 409)).error, /Birden fazla fiş/)
+      assert.match((await lookup('778899', 409)).error, /tamamını girin/)
+      for (const query of ['FIS-UNKNOWN-12345678', 'Test product', "%' OR 1=1 --", '%']) await lookup(query, 404)
+      for (const query of ['', '* _ -', 'x'.repeat(201)]) await lookup(query, 400)
+    })
+
     await t.test('equal-price exchanges do not change money and are counted separately from returns', async () => {
       const original = await sale('EQUAL', 1000)
       await exchange('EQUAL', original, 1000)

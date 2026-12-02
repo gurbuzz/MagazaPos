@@ -1,17 +1,13 @@
-1.0.8 — Çoklu sepet, personel satışları ve prim takibi
+1.0.9 — Kompakt kasa ekranı ve geçmiş fiş araması
 
-- Kasa ekranı barkod, geniş sepet ve satış özeti odaklı yenilendi. Ürün kataloğu otomatik yüklenmez; Ürün ara penceresi gerektiğinde sınırlı sonuç getirir.
-- Beklet ve yeni sepet ile en fazla 10 müşteri ayrı sepetlerde bekletilebilir. Sepet numaraları 1–10 arasında yeniden kullanılır; her sepetin ürünleri, müşterisi, kasiyeri, indirimi ve değişim bilgisi korunur.
-- Müşteri ekranı aktif sepeti takip eder. Boş sepete geçildiğinde önceki müşterinin ürünleri kaldırılır.
-- Ayarlar → Personel ve Prim bölümüne personel ekleme, ad soyad düzenleme, prim oranı ve listeden kaldırma eklendi. Geçmiş satışlar ve tarihli oranlar korunur.
-- Ciro & Raporlar bölümünde kasiyer bazında günlük ve aylık net satış ve prim raporları eklendi. İade ve değişimler ilgili personelin hesabına yansıtılır; eski fişler kayıtlı kasiyer adını korur.
-- Ayarlar penceresi genişletildi; gereksiz açıklama ve kontroller sadeleştirildi.
-- Hediye çeki kullanılan parçalı ödemelerde kalan nakit hesabı düzeltildi. Stok modunda vade farkı ve değişim bilgileri satışa eksiksiz gönderilir.
-- Barkod sorgusu tamamlanmadan ödeme başlatılması, ödeme sürerken sepetin değiştirilmesi ve bekleyen sepet veya çek işlemi varken güncelleme kurulması engellendi.
-- Linux geliştirme ortamındaki dosya izleyici sınırı için geliştirme ayarları düzenlendi; Windows paketinde bu izleme ayarları kullanılmaz.
+- Kasa ekranındaki Yeni satış başlığı kaldırıldı; sepet sekmeleri aynı üst satıra taşındı ve sepetin üzerindeki boşluk azaltıldı.
+- Beklet ve yeni sepet düğmesi Ürün ara düğmesinin yanına alındı.
+- Kasiyer, müşteri ve kampanya kartı daha kompakt hale getirildi. Toplam tutarın büyük görünümü korundu.
+- Değişim ve iade ekranlarında barkod biçimi farklı gelen eski fişlerin bulunamaması düzeltildi. Arama artık tarih veya son 100 satış sınırına takılmadan tüm geçmişi kapsar; önceki günlerin, haftaların ve ayların fişleri de bulunur.
+- Fiş numarasındaki tire, alt çizgi, yıldız ve boşluk farklılıkları eşleştirilir. Kısmi numara birden fazla fişe uyuyorsa tam fiş numarası istenir.
 
-Bu sürüm veritabanı şemasını değiştirmez. Personel ve prim geçmişi uygulamanın kalıcı kullanıcı verileri altındaki data/cashiers.json dosyasında, açık sepetler cihazdaki uygulama depolamasında tutulur. Bu kullanıcı verilerini silmeyin. Bekleyen sepet stok ayırmaz ve ödeme tamamlanana kadar ciro veya prim oluşturmaz.
+Bu sürüm veritabanı şemasını değiştirmez; mevcut satışlar, stoklar, müşteriler ve bekleyen sepetler korunur.
 
-Güncellemek için Ayarlar → Güncelleme → Güncellemeleri Kontrol Et → Güncellemeyi İndir yolunu izleyin. Açık ve bekleyen işlemleri tamamladıktan sonra Yedekle ve Kur seçilir. Windows yönetici izni isteyebilir. Kurulumdan sonra kurulu sürümün 1.0.8 olduğunu doğrulayın.
+Güncellemek için Ayarlar → Güncelleme → Güncellemeleri Kontrol Et → Güncellemeyi İndir yolunu izleyin. Açık ve bekleyen işlemleri tamamladıktan sonra Yedekle ve Kur seçilir. Windows yönetici izni isteyebilir. Kurulumdan sonra kurulu sürümün 1.0.9 olduğunu doğrulayın.
 
-Manuel kurulum için Assets bölümündeki MagazaPOS-Setup-1.0.8.exe dosyasını mevcut kurulumun üzerine kurun. Source code ZIP dosyası kurulum paketi değildir. Kullanıcı verileri klasörünü silmeyin ve eski bir DB yedeğini yeniden yüklemeyin.
+Manuel kurulum için Assets bölümündeki MagazaPOS-Setup-1.0.9.exe dosyasını mevcut kurulumun üzerine kurun. Source code ZIP dosyası kurulum paketi değildir. Kullanıcı verileri klasörünü silmeyin ve eski bir DB yedeğini yeniden yüklemeyin.

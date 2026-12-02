@@ -14,6 +14,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { notifyDataChanged } from '../../utils/events'
+import { findReceipt } from '../../utils/findReceipt'
 import { returnQuote } from '../../../../shared/saleAmounts'
 
 interface PosReturnModalProps {
@@ -75,69 +76,7 @@ export const PosReturnModal: React.FC<PosReturnModalProps> = ({ isOpen, onClose 
     setReturnItems({})
 
     try {
-      // 1. Temizlenen barkod / fiş numarası ile ara
-      let res = await fetch(`/api/sales?search=${encodeURIComponent(cleanSearch)}`)
-      if (!res.ok) throw new Error('Fiş arama başarısız.')
-      let data = await res.json()
-
-      const normSearch = cleanSearch.toLowerCase().replace(/[*_\s-]/g, '')
-
-      const hasMatch = (list: any[]) =>
-        Array.isArray(list) &&
-        list.some((s: any) => {
-          const normReceipt = String(s.receiptNo || '').toLowerCase().replace(/[*_\s-]/g, '')
-          return (
-            s.receiptNo?.toLowerCase() === cleanSearch.toLowerCase() ||
-            (normSearch.length > 0 && normReceipt === normSearch) ||
-            (normSearch.length > 0 && normReceipt.includes(normSearch))
-          )
-        })
-
-      // 2. Eşleşme yoksa sadece rakamlarla ara
-      if (!hasMatch(data)) {
-        const numericOnly = cleanSearch.replace(/\D/g, '')
-        if (numericOnly && numericOnly !== cleanSearch && numericOnly.length >= 4) {
-          const resNum = await fetch(`/api/sales?search=${encodeURIComponent(numericOnly)}`)
-          if (resNum.ok) {
-            const numData = await resNum.json()
-            if (hasMatch(numData)) {
-              data = numData
-            }
-          }
-        }
-      }
-
-      // 3. Son fişleri çekip normalize ederek eşleştir
-      if (!hasMatch(data)) {
-        const resRecent = await fetch('/api/sales?limit=100')
-        if (resRecent.ok) {
-          const recentData = await resRecent.json()
-          if (Array.isArray(recentData)) {
-            const matchedRecent = recentData.filter((s: any) => {
-              const normReceipt = String(s.receiptNo || '').toLowerCase().replace(/[*_\s-]/g, '')
-              return (
-                normSearch.length > 0 &&
-                (normReceipt === normSearch ||
-                  normReceipt.includes(normSearch) ||
-                  normSearch.includes(normReceipt))
-              )
-            })
-            if (matchedRecent.length > 0) {
-              data = matchedRecent
-            }
-          }
-        }
-      }
-
-      const exact =
-        data.find((s: any) => {
-          const normReceipt = String(s.receiptNo || '').toLowerCase().replace(/[*_\s-]/g, '')
-          return (
-            s.receiptNo?.toLowerCase() === cleanSearch.toLowerCase() ||
-            (normSearch.length > 0 && normReceipt === normSearch) ||
-            (normSearch.length > 0 && normReceipt.includes(normSearch))
-          )
-        }) || (data.length === 1 ? data[0] : null)
+      const exact = await findReceipt(cleanSearch)
 
       if (!exact) {
         setErrorMsg(`"${cleanSearch}" numaralı fiş bulunamadı.`)

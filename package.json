@@ -1,6 +1,6 @@
 {
   "name": "magazapos",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "author": "MagazaPOS",
   "description": "POS ve Stok Yönetimi Sistemi (Giyim Mağazaları)",
   "main": "dist-electron/main/index.js",
